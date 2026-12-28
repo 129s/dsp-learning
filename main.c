@@ -1,6 +1,7 @@
 #include "raylib.h"
 #include "raymath.h"
 #include <math.h>
+#include <stdbool.h>
 #include <stdio.h>
 
 enum {
@@ -13,9 +14,8 @@ typedef Vector2 SPos; /* S means Screen , y axis downwards*/
 /* where the ori of the math world on our screen */
 SPos s_ori = (SPos){(float)SWD / 2, (float)SHD / 2};
 
-typedef struct {
-  float x, y;
-} Pos; /* pure math space pos , eq to raylib Vector2 , y axis upwards*/
+/* pure math space pos , eq to raylib Vector2 , y axis upwards*/
+typedef Vector2 Pos;
 Pos ori = {0, 0};
 
 SPos pos2screen(Pos p) { return (SPos){p.x + s_ori.x, SHD - p.y - s_ori.y}; }
@@ -44,25 +44,32 @@ typedef struct {
   Pos prjx, prjy;
 } Rot;
 
-Rot rotA, rotB, rotC;
+Rot rotA, rotB;
+Pos sum;
 
+float t;
+float step_size;
+inline void step(float dt) { t += dt; }
+bool steped;
+bool paused;
 void init(void) {
+  t = 0;
+  step_size = 0.2;
+  paused = true;
+  steped = false;
   rotA.freq = 0.5;
-  rotA.amp = 100;
+  rotA.amp = 50;
+  // rotA.phaseD = 0;
   rotA.phaseD = 0;
   rotA.prjpad = rotA.amp * 2;
-  rotB.freq = -0.5;
-  rotB.amp = 100;
+  rotB.freq = 0.2;
+  rotB.amp = 20;
+  // rotB.phase = 0;
   rotB.phaseD = 0;
   rotB.prjpad = rotB.amp * 2;
-  rotC.freq = rotA.freq + rotB.freq;
-  rotC.amp = rotA.amp + rotB.amp;
-  rotC.phaseD = rotA.phaseD + rotB.phaseD;
-  rotC.prjpad = rotA.prjpad + rotB.prjpad;
 }
 
 static void update_rot(Rot *rot) {
-  float t = GetTime();
   rot->phaseC = rot->phaseD + rot->freq * 2 * PI * t;
   rot->pos.x = rot->amp * cosf(rot->phaseC);
   rot->pos.y = rot->amp * sinf(rot->phaseC);
@@ -72,23 +79,58 @@ static void update_rot(Rot *rot) {
   rot->prjy.y = rot->pos.y;
 }
 
-static inline void update_prj(void) { float t = GetTime(); }
+void handle_input(void) {
+  if (IsKeyPressed(KEY_R)) {
+    init();
+  }
+  if (IsKeyPressed(KEY_SPACE)) {
+    paused ^= 1;
+  }
+  if (IsKeyPressed(KEY_A)) {
+    paused = true;
+    if (IsKeyDown(KEY_LEFT_CONTROL)) {
+      t--;
+      t = ceilf(t);
+    } else {
+      step(-step_size);
+    }
+  }
+  if (IsKeyPressed(KEY_D)) {
+    paused = true;
+    if (IsKeyDown(KEY_LEFT_CONTROL)) {
+      t++;
+      t = floorf(t);
+    } else {
+      step(+step_size);
+    }
+  }
+}
 
 void update() {
+  handle_input();
+  if (paused && steped) {
+    steped = false;
+    return;
+  }
+  steped = true;
   update_rot(&rotA);
-  printf("%.2f\n", rotA.pos.x);
   update_rot(&rotB);
-  update_rot(&rotC);
-  update_prj(); /* note update rot before */
+  sum = Vector2Add(rotA.pos, rotB.pos);
 }
 
 void draw_ori(void) { draw_pos(ori); }
 
 void draw_rot(Rot rot, Color c) {
-  draw_pos(rot.pos);
   draw_pos(rot.prjx);
   draw_pos(rot.prjy);
   draw_vec(ori, rot.pos, c);
+}
+
+typedef const char *str;
+enum { pad = 16, font_size = 32 };
+void draw_info(void) {
+  str txt = TextFormat("%.2f", t);
+  DrawText(txt, pad, pad, font_size, BLACK);
 }
 
 void draw(void) {
@@ -96,14 +138,22 @@ void draw(void) {
   draw_ori();
   draw_rot(rotA, RED);
   draw_rot(rotB, BLUE);
-  draw_rot(rotC, YELLOW);
+  draw_vec(ori, sum, GREEN);
+  draw_info();
+  if (!paused) {
+    step(GetFrameTime());
+  }
 }
 
 int main(void) {
   InitWindow(SWD, SHD, "learn_dsp");
+  SetExitKey(KEY_NULL);
   SetTargetFPS(FPS);
   init();
-  while (!WindowShouldClose()) {
+  for (;;) {
+    if (IsKeyDown(KEY_LEFT_CONTROL) && IsKeyPressed(KEY_R)) {
+      CloseWindow();
+    }
     update();
     BeginDrawing();
     draw();
